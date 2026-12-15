@@ -1,4 +1,4 @@
--- VENOX HUB V20.9 | FINAL FIX | AUTO FARM UNTOUCHED
+-- VENOX HUB V21.1 | AUTO QUEST FLY (BUKAN TELEPORT) | AUTO FARM UNTOUCHED
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -166,6 +166,23 @@ local BOSS_LIST = {
     "Darkbeard", "Longma", "Soul Reaper", "Cursed Captain", "Cake Queen"
 }
 
+-- AUTO QUEST LIST (Pindah Pulau)
+local QUEST_LIST = {
+    {Name="Bandit",     Lv=1,   Pos=Vector3.new(1040, 16, 1180)},
+    {Name="Monkey",     Lv=10,  Pos=Vector3.new(-1600, 30, 150)},
+    {Name="Pirate",     Lv=15,  Pos=Vector3.new(-1010, 30, 3560)},
+    {Name="Brute",      Lv=30,  Pos=Vector3.new(1500, 30, 1000)},
+    {Name="Desert",     Lv=60,  Pos=Vector3.new(1100, 30, 500)},
+    {Name="Snow",       Lv=90,  Pos=Vector3.new(-1100, 30, -1100)},
+    {Name="Marine",     Lv=120, Pos=Vector3.new(-5000, 30, 4000)},
+    {Name="Sky",        Lv=150, Pos=Vector3.new(-5000, 500, -1500)},
+    {Name="Prisoner",   Lv=190, Pos=Vector3.new(5000, 30, 500)},
+    {Name="Colosseum",  Lv=220, Pos=Vector3.new(-1500, 30, -3000)},
+    {Name="Magma",      Lv=300, Pos=Vector3.new(-5000, 30, -5000)},
+    {Name="Cursed",     Lv=350, Pos=Vector3.new(9000, 30, 1500)},
+    {Name="Haunted",    Lv=400, Pos=Vector3.new(-9000, 30, 5000)},
+}
+
 local ShopLog = {}
 local shopTab = "Swords"
 local AutoBuySword, AutoBuyFruit, AutoBuyHaki = false, false, false
@@ -173,6 +190,7 @@ local BossDropdownOpen = false
 local SelectedBoss = "Semua Boss"
 local FarmMobMode = false
 local FarmBossMode = false
+local AutoQuest = false
 
 local function getCommF()
     local rem = ReplicatedStorage:FindFirstChild("Remotes")
@@ -204,7 +222,7 @@ local function buyHaki(hakiName)
     addLog("Haki Failed: "..hakiName, RED); return false
 end
 
--- CORE LOGIC (AUTO FARM UNTOUCHED)
+-- CORE LOGIC
 local CombatRemotes = {}
 for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
     if obj:IsA("RemoteEvent") then
@@ -219,6 +237,7 @@ local C = { AllInOne = false }
 local currentTarget = nil
 local lastAttackTime = 0
 local floatBV = nil
+local questFlyBV = nil
 local noclipConn = nil
 
 local function getMyLevel()
@@ -238,7 +257,7 @@ local function cleanUtility()
         local hum = char:FindFirstChildOfClass("Humanoid")
         if hum then
             pcall(function()
-                if hum.PlatformStand then hum.PlatformStand = false end
+                if not questFlyBV and hum.PlatformStand then hum.PlatformStand = false end
                 if hum:GetState() == Enum.HumanoidStateType.Physics then hum:ChangeState(Enum.HumanoidStateType.Freefall) end
             end)
         end
@@ -265,60 +284,142 @@ task.spawn(function()
                     end)
                 end
 
-                local enemies = Workspace:FindFirstChild("Enemies")
-                if enemies then
-                    local best, dist = nil, 500
-                    for _, e in ipairs(enemies:GetChildren()) do
-                        if e:FindFirstChild("HumanoidRootPart") and e:FindFirstChild("Humanoid") and e.Humanoid.Health > 0 then
-                            local nm = e.Name:lower()
-                            local isBoss = false
-                            for _, b in ipairs(BOSS_LIST) do
-                                if nm:find(b:lower()) then isBoss = true break end
+                if not questFlyBV then
+                    local enemies = Workspace:FindFirstChild("Enemies")
+                    if enemies then
+                        local best, dist = nil, 500
+                        for _, e in ipairs(enemies:GetChildren()) do
+                            if e:FindFirstChild("HumanoidRootPart") and e:FindFirstChild("Humanoid") and e.Humanoid.Health > 0 then
+                                local nm = e.Name:lower()
+                                local isBoss = false
+                                for _, b in ipairs(BOSS_LIST) do
+                                    if nm:find(b:lower()) then isBoss = true break end
+                                end
+                                
+                                if FarmMobMode and isBoss then continue end
+                                if FarmBossMode and not isBoss then continue end
+                                if FarmBossMode and SelectedBoss ~= "Semua Boss" and not nm:find(SelectedBoss:lower()) then continue end
+
+                                local d = (center - e.HumanoidRootPart.Position).Magnitude
+                                if d < dist then dist = d; best = e end
                             end
-                            
-                            if FarmMobMode and isBoss then continue end
-                            if FarmBossMode and not isBoss then continue end
-                            if FarmBossMode and SelectedBoss ~= "Semua Boss" and not nm:find(SelectedBoss:lower()) then continue end
-
-                            local d = (center - e.HumanoidRootPart.Position).Magnitude
-                            if d < dist then dist = d; best = e end
                         end
+                        if best then currentTarget = best else currentTarget = nil end
                     end
-                    if best then currentTarget = best else currentTarget = nil end
-                end
 
-                if currentTarget and currentTarget.Parent and currentTarget:FindFirstChild("HumanoidRootPart") then
-                    local targetPos = currentTarget.HumanoidRootPart.Position + Vector3.new(0, 9, 0)
-                    
-                    if not floatBV or not floatBV.Parent then
-                        if hum then hum.PlatformStand = true end
-                        floatBV = Instance.new("BodyVelocity")
-                        floatBV.Name = "VenoxFloat"; floatBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-                        floatBV.Velocity = Vector3.zero; floatBV.P = 2500; floatBV.Parent = hrp
-                    end
-                    
-                    local delta = targetPos - hrp.Position
-                    if delta.Magnitude > 1 then
-                        floatBV.Velocity = delta.Unit * math.clamp(delta.Magnitude * 5, 0, 50) 
+                    if currentTarget and currentTarget.Parent and currentTarget:FindFirstChild("HumanoidRootPart") then
+                        local targetPos = currentTarget.HumanoidRootPart.Position + Vector3.new(0, 9, 0)
+                        
+                        if not floatBV or not floatBV.Parent then
+                            if hum then hum.PlatformStand = true end
+                            floatBV = Instance.new("BodyVelocity")
+                            floatBV.Name = "VenoxFloat"; floatBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+                            floatBV.Velocity = Vector3.zero; floatBV.P = 2500; floatBV.Parent = hrp
+                        end
+                        
+                        local delta = targetPos - hrp.Position
+                        if delta.Magnitude > 1 then
+                            floatBV.Velocity = delta.Unit * math.clamp(delta.Magnitude * 5, 0, 50) 
+                        else
+                            floatBV.Velocity = Vector3.zero
+                            local look = CFrame.lookAt(hrp.Position, Vector3.new(currentTarget.HumanoidRootPart.Position.X, hrp.Position.Y, currentTarget.HumanoidRootPart.Position.Z))
+                            hrp.CFrame = hrp.CFrame:Lerp(look, 0.3)
+                        end
+
+                        if tick() - lastAttackTime > 0.33 then
+                            lastAttackTime = tick()
+                            for _, remote in ipairs(CombatRemotes) do pcall(function() remote:FireServer(currentTarget.HumanoidRootPart) end) end
+                            local tool = char:FindFirstChildOfClass("Tool")
+                            if tool then pcall(function() tool:Activate() end) end
+                            local vu = game:GetService("VirtualUser"); vu:CaptureController(); vu:ClickButton1(Vector2.new())
+                        end
                     else
-                        floatBV.Velocity = Vector3.zero
-                        local look = CFrame.lookAt(hrp.Position, Vector3.new(currentTarget.HumanoidRootPart.Position.X, hrp.Position.Y, currentTarget.HumanoidRootPart.Position.Z))
-                        hrp.CFrame = hrp.CFrame:Lerp(look, 0.3)
+                        cleanUtility()
                     end
-
-                    if tick() - lastAttackTime > 0.33 then
-                        lastAttackTime = tick()
-                        for _, remote in ipairs(CombatRemotes) do pcall(function() remote:FireServer(currentTarget.HumanoidRootPart) end) end
-                        local tool = char:FindFirstChildOfClass("Tool")
-                        if tool then pcall(function() tool:Activate() end) end
-                        local vu = game:GetService("VirtualUser"); vu:CaptureController(); vu:ClickButton1(Vector2.new())
-                    end
-                else
-                    cleanUtility()
                 end
             else
                 currentTarget = nil
                 cleanUtility()
+            end
+        end
+    end
+end)
+
+-- AUTO QUEST LOOP (FLY ke pulau tujuan, bukan teleport)
+task.spawn(function()
+    while VENOX_RUNNING and gui and gui.Parent do
+        task.wait(0.1)
+        if AutoQuest then
+            local char = LocalPlayer.Character
+            if char and char:FindFirstChild("HumanoidRootPart") and char:FindFirstChildOfClass("Humanoid") then
+                local hrp = char.HumanoidRootPart
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                local lvl = getMyLevel()
+                
+                -- Find highest qualified island
+                local bestIsland = nil
+                for i = #QUEST_LIST, 1, -1 do
+                    if lvl >= QUEST_LIST[i].Lv then bestIsland = QUEST_LIST[i] break end
+                end
+                
+                -- Find nearest island
+                local nearestIsland = nil
+                local minDist = math.huge
+                for i = 1, #QUEST_LIST do
+                    local d = (hrp.Position - QUEST_LIST[i].Pos).Magnitude
+                    if d < minDist then minDist = d; nearestIsland = QUEST_LIST[i] end
+                end
+                
+                if bestIsland and nearestIsland and bestIsland.Name ~= nearestIsland.Name then
+                    -- Need to fly to bestIsland
+                    local targetPos = bestIsland.Pos + Vector3.new(0, 5, 0)
+                    local delta = targetPos - hrp.Position
+                    local dist = delta.Magnitude
+                    
+                    hum.PlatformStand = true
+                    
+                    if not questFlyBV or questFlyBV.Parent ~= hrp then
+                        if questFlyBV then pcall(function() questFlyBV:Destroy() end) end
+                        questFlyBV = Instance.new("BodyVelocity")
+                        questFlyBV.Name = "VenoxFly"
+                        questFlyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+                        questFlyBV.P = 3000
+                        questFlyBV.Parent = hrp
+                    end
+                    
+                    -- Adaptive speed
+                    local speed = 200
+                    if dist > 2000 then speed = 600
+                    elseif dist > 1000 then speed = 400
+                    elseif dist > 300 then speed = 250
+                    else speed = 150
+                    end
+                    
+                    if dist > 15 then
+                        questFlyBV.Velocity = delta.Unit * speed
+                    else
+                        questFlyBV.Velocity = Vector3.zero
+                    end
+                else
+                    -- Already at destination island
+                    if questFlyBV then
+                        pcall(function() questFlyBV:Destroy() end)
+                        questFlyBV = nil
+                    end
+                    if not C.AllInOne then
+                        hum.PlatformStand = false
+                    end
+                end
+            end
+        else
+            if questFlyBV then
+                pcall(function() questFlyBV:Destroy() end)
+                questFlyBV = nil
+            end
+            local char = LocalPlayer.Character
+            if char then
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if hum then pcall(function() hum.PlatformStand = false end) end
             end
         end
     end
@@ -394,7 +495,6 @@ local function showPage(page)
     if page == "Home" then
         homeBtn.BackgroundColor3 = GREEN; homeTxt.TextColor3 = DARK; homeIcn.TextColor3 = DARK
         
-        -- HEADER HOME
         local topBar = Instance.new("Frame", contentScroll)
         topBar.Size = UDim2.new(1, -20, 0, 80); topBar.Position = UDim2.fromOffset(10, 10)
         topBar.BackgroundTransparency = 1
@@ -415,7 +515,7 @@ local function showPage(page)
         
         local t2 = Instance.new("TextLabel", topBar)
         t2.Size = UDim2.new(1, -100, 0, 20); t2.Position = UDim2.fromOffset(90, 35)
-        t2.BackgroundTransparency = 1; t2.Text = "V20.9 • DASHBOARD"
+        t2.BackgroundTransparency = 1; t2.Text = "V21.1 • DASHBOARD"
         t2.TextColor3 = GREEN; t2.Font = Enum.Font.GothamBold; t2.TextSize = 12
         t2.TextXAlignment = Enum.TextXAlignment.Left; t2.ZIndex = 5
         
@@ -425,10 +525,9 @@ local function showPage(page)
         t3.TextColor3 = WHITE; t3.Font = Enum.Font.Gotham; t3.TextSize = 12
         t3.TextXAlignment = Enum.TextXAlignment.Left; t3.ZIndex = 5
 
-        -- BOX INFO
         makeBox("Player Information", "Username    : "..LocalPlayer.Name.."\nDisplay Name : "..LocalPlayer.DisplayName.."\nUser ID      : "..LocalPlayer.UserId.."\nLevel          : "..getMyLevel(), "👤", UDim2.fromOffset(10, 100), UDim2.new(0.5, -15, 0, 100))
         makeBox("Game Information", "Game        : Blox Fruits\nPlace ID    : "..game.PlaceId.."\nServer      : Join Server 📶", "🎮", UDim2.new(0.5, 5, 0, 100), UDim2.new(0.5, -15, 0, 100))
-        makeBox("Update Information", "Version       : 20.9\nLatest Update : Full Fix UI", "🔄", UDim2.fromOffset(10, 210), UDim2.new(0.5, -15, 0, 85))
+        makeBox("Update Information", "Version       : 21.1\nLatest Update : Auto Quest Fly", "🔄", UDim2.fromOffset(10, 210), UDim2.new(0.5, -15, 0, 85))
         
         local banner = Instance.new("Frame", contentScroll)
         banner.Size = UDim2.new(0.5, -15, 0, 85); banner.Position = UDim2.new(0.5, 5, 0, 210)
@@ -499,6 +598,23 @@ local function showPage(page)
             end
             listFrame.CanvasSize = UDim2.new(0,0,0, (#BOSS_LIST + 1) * 25)
         end
+
+        local box3 = Instance.new("Frame", contentScroll)
+        box3.Size = UDim2.new(1, -20, 0, 60); box3.Position = UDim2.fromOffset(10, 270)
+        box3.BackgroundColor3 = Color3.fromRGB(15, 35, 25); box3.ZIndex = 4
+        Instance.new("UICorner", box3).CornerRadius = UDim.new(0, 8)
+        Instance.new("UIStroke", box3).Color = Color3.fromRGB(30, 100, 60); Instance.new("UIStroke", box3).Thickness = 1.5
+        makeToggle(box3, "Auto Pindah Pulau (Fly)", function() return AutoQuest end, function(v) 
+            AutoQuest = v
+            if not v then
+                if questFlyBV then pcall(function() questFlyBV:Destroy() end) questFlyBV = nil end
+                local char = LocalPlayer.Character
+                if char then
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    if hum then pcall(function() hum.PlatformStand = false end) end
+                end
+            end
+        end, 15)
 
     elseif page == "Toko" then
         shopBtn.BackgroundColor3 = GREEN; shopTxt.TextColor3 = DARK; shopIcn.TextColor3 = DARK
@@ -586,7 +702,6 @@ local function showPage(page)
     elseif page == "About" then
         aboutBtn.BackgroundColor3 = GREEN; aboutTxt.TextColor3 = DARK; aboutIcn.TextColor3 = DARK
         
-        -- HEADER ABOUT
         local topBar = Instance.new("Frame", contentScroll)
         topBar.Size = UDim2.new(1, -20, 0, 70); topBar.Position = UDim2.fromOffset(10, 10)
         topBar.BackgroundTransparency = 1
@@ -611,7 +726,6 @@ local function showPage(page)
         t2.TextColor3 = WHITE; t2.Font = Enum.Font.Gotham; t2.TextSize = 11
         t2.TextXAlignment = Enum.TextXAlignment.Left; t2.ZIndex = 5
 
-        -- BARIS 1: INFO & DEVELOPER
         local row1 = Instance.new("Frame", contentScroll)
         row1.Size = UDim2.new(1, -20, 0, 100); row1.Position = UDim2.fromOffset(10, 90)
         row1.BackgroundTransparency = 1; row1.ZIndex = 4
@@ -627,7 +741,7 @@ local function showPage(page)
         it.TextXAlignment = Enum.TextXAlignment.Left; it.ZIndex = 6
         local ib = Instance.new("TextLabel", infoBox)
         ib.Size = UDim2.new(1, -20, 1, -30); ib.Position = UDim2.fromOffset(10, 30)
-        ib.BackgroundTransparency = 1; ib.Text = "Nama    : VENOX HUB\nVersi     : V20.9\nStatus   : Pengembangan"
+        ib.BackgroundTransparency = 1; ib.Text = "Nama    : VENOX HUB\nVersi     : V21.1\nStatus   : Pengembangan"
         ib.TextColor3 = WHITE; ib.Font = Enum.Font.Gotham; ib.TextSize = 11
         ib.TextWrapped = true; ib.TextXAlignment = Enum.TextXAlignment.Left; ib.TextYAlignment = Enum.TextYAlignment.Top; ib.ZIndex = 6
 
@@ -646,7 +760,6 @@ local function showPage(page)
         db.TextColor3 = WHITE; db.Font = Enum.Font.Gotham; db.TextSize = 11
         db.TextWrapped = true; db.TextXAlignment = Enum.TextXAlignment.Left; db.TextYAlignment = Enum.TextYAlignment.Top; db.ZIndex = 6
 
-        -- BARIS 2: CHANGELOG
         local row2 = Instance.new("Frame", contentScroll)
         row2.Size = UDim2.new(1, -20, 0, 100); row2.Position = UDim2.fromOffset(10, 200)
         row2.BackgroundColor3 = PANEL; row2.ZIndex = 4; Instance.new("UICorner", row2).CornerRadius = UDim.new(0, 8)
@@ -658,11 +771,10 @@ local function showPage(page)
         ct.TextXAlignment = Enum.TextXAlignment.Left; ct.ZIndex = 6
         local cb = Instance.new("TextLabel", row2)
         cb.Size = UDim2.new(1, -20, 1, -30); cb.Position = UDim2.fromOffset(10, 30)
-        cb.BackgroundTransparency = 1; cb.Text = "• Update tampilan GUI\n• Perbaikan desain Home\n• Pembaruan fitur dan optimasi script"
+        cb.BackgroundTransparency = 1; cb.Text = "• Update tampilan GUI\n• Perbaikan desain Home\n• Auto Quest Fly (Bukan Teleport)"
         cb.TextColor3 = WHITE; cb.Font = Enum.Font.Gotham; cb.TextSize = 11
         cb.TextWrapped = true; cb.TextXAlignment = Enum.TextXAlignment.Left; cb.TextYAlignment = Enum.TextYAlignment.Top; cb.ZIndex = 6
 
-        -- BARIS 3: HELP (Teks Kuning & Wrapped) & THANKS
         local row3 = Instance.new("Frame", contentScroll)
         row3.Size = UDim2.new(1, -20, 0, 100); row3.Position = UDim2.fromOffset(10, 310)
         row3.BackgroundTransparency = 1; row3.ZIndex = 4
@@ -732,6 +844,7 @@ addConn(close.MouseButton1Click:Connect(function()
     VENOX_RUNNING = false
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
     cleanUtility()
+    if questFlyBV then pcall(function() questFlyBV:Destroy() end) questFlyBV = nil end
     gui:Destroy()
     _G.VENOX_HUB = nil
 end))
@@ -763,6 +876,7 @@ _G.VENOX_HUB = {kill = function()
     VENOX_RUNNING = false
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
     cleanUtility()
+    if questFlyBV then pcall(function() questFlyBV:Destroy() end) questFlyBV = nil end
     gui:Destroy()
 end}
-print("[VENOX HUB V20.9] Full Fixed - About Text & Layout")
+print("[VENOX HUB V21.1] Auto Quest Fly (Bukan Teleport)")
